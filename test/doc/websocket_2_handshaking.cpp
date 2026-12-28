@@ -221,6 +221,65 @@ snippets()
         //]
     }
 
+    {
+    //[code_websocket_2_7
+
+        // This buffer is required for reading HTTP messages
+        flat_buffer buffer;
+
+        // Read the HTTP request ourselves
+        http::request<http::string_body> req;
+        http::read(sock, buffer, req);
+
+        // See if it's a WebSocket upgrade request
+        if(websocket::is_upgrade(req))
+        {
+            // Filter the upgrade request before accepting
+            if(req.target() != "/ws")
+            {
+                // Reject requests for unknown targets
+                http::response<http::string_body> res{
+                    http::status::not_found, req.version()};
+                res.set(http::field::content_type, "text/plain");
+                res.keep_alive(req.keep_alive());
+                res.body() =
+                    "The resource '" + std::string(req.target()) + "' was not found.";
+                res.prepare_payload();
+                http::write(sock, res);
+            }
+            else if(req[http::field::origin] != "https://www.example.com")
+            {
+                // Reject requests from disallowed origins
+                http::response<http::string_body> res{
+                    http::status::forbidden, req.version()};
+                res.set(http::field::content_type, "text/plain");
+                res.keep_alive(req.keep_alive());
+                res.body() = "Origin not allowed.";
+                res.prepare_payload();
+                http::write(sock, res);
+            }
+            else
+            {
+                // Construct the stream, transferring ownership of the socket
+                stream<tcp_stream> ws(std::move(sock));
+
+                // Clients SHOULD NOT begin sending WebSocket
+                // frames until the server has provided a response.
+                BOOST_ASSERT(buffer.size() == 0);
+
+                // Accept the upgrade request
+                ws.accept(req);
+            }
+        }
+        else
+        {
+            // It's not a WebSocket upgrade, so
+            // handle it like a normal HTTP request.
+        }
+
+    //]
+    }
+
 }
 
 struct websocket_2_test
